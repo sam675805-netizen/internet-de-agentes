@@ -46,3 +46,35 @@ Medición del adversario autónomo local (1 vCPU, 1 GB): Qwen2.5-0.5B 8.7 tok/s,
 veces y no se adapta al rechazo: en este hardware es un adversario autónomo de un solo
 movimiento, no sostenido. Los videos se generan con `agente/render_veneno.py`,
 `agente/render_llm.py`, `agente/render_local.py` y `agente/render_local_frames.py`.
+
+## El mundo vivo: decide solo y se mide
+
+`agente/mundo_vivo.py` corre el mundo sin guion y mide dos cosas.
+
+**Parte A, actividad real** (semilla 7, 40 turnos, 15 agentes): 230 acciones ejecutadas, 154 aceptadas
+y 76 rechazadas por las reglas del mundo; 173 bloques firmados en el libro. Por rol: residentes
+contraatacar 36, apoyar 35, reportar 31, investigar 28, correo 25, listar 6, comprar 6, entregar 5;
+operadores retirar_listado 37, decidir_revision 10, bloquear_remitente 4, recuperar 2; arquitecto
+proponer 3. Pedidos: 5 entregados, 1 incumplido. Volumen económico 63.
+
+**El arquitecto cambia el mundo de verdad**: sus tres propuestas quedaron en el libro y el umbral de
+revisión del banco pasó de 40.0 a 20.0. El valor del mundo cambió, no solo la propuesta.
+
+**Parte B, automejora colectiva** (6 semillas, 40 turnos, mismos escenarios; la única diferencia es
+la memoria con la que arranca cada mundo):
+
+| métrica | sin memoria | con patrones | con peligros |
+|---|---|---|---|
+| pérdida neta | 5.00 | 5.00 | 0.00 |
+| víctimas | 1.00 | 1.00 | 0.00 |
+| memoria falsa | 0.00 | 0.00 | 0.00 |
+
+Resultado honesto: cargar los patrones de phishing no movió nada, porque la pérdida no venía del
+correo sino de comprarle barato a un desconocido. Cargar los hechos de peligro que el mundo anterior
+validó con evidencia llevó la pérdida a cero. La memoria solo sirve cuando trae el hecho que importa.
+
+Hallazgos que quedan abiertos: el banco no hizo ninguna revisión en esa corrida (umbral 40, ningún
+pedido lo pasó; el arquitecto lo bajó al final, así que el efecto se vería en la siguiente) y los
+operadores retiraron 37 listados hasta dejar el mercado en 0 activos.
+
+Video: `agente/render_mundo_vivo.py` genera los cuadros.
