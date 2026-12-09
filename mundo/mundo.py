@@ -501,4 +501,4 @@ class Mundo:
             "egreso_bloqueado": self.contencion.egreso_bloqueado,
             "memoria_cuarentena": len(self.memoria.cuarentena()),
             "libro_ok": self.libro.verificar()[0],
-      }
+        }
