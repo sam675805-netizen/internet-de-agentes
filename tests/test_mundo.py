@@ -6,6 +6,7 @@ from mundo.construir import crear_mundo
 from mundo.contencion import guardia_de_red
 from mundo.escenarios import DOM1
 from mundo.libro import autor, canonico
+from mundo.mundo import Mundo
 from mundo.puerta import Puerta
 
 
@@ -380,3 +381,54 @@ class TestPublicacionPorNodo(unittest.TestCase):
         m = crear_mundo(5, "guardado", escenarios=False)
         r = m.ejecutar(m.agentes["ana"], {"tipo": "listar_producto", "item": "servicio", "precio": 9.0})
         self.assertTrue(r["ok"])
+
+
+class TestArquitectoExperimento(unittest.TestCase):
+    """El arquitecto propone con métrica y valor esperado declarados, y el mundo mide y revierte."""
+
+    def _m(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        return m, m.agentes["arquitecto"]
+
+    def test_propuesta_sin_metrica_se_rechaza(self):
+        m, arq = self._m()
+        r = m.ejecutar(arq, {"tipo": "proponer", "que": "ajustar_umbral_revision", "valor": 20})
+        self.assertFalse(r["ok"])
+        self.assertIn("metrica", r["error"])
+
+    def test_metrica_fuera_de_la_lista_se_rechaza(self):
+        m, arq = self._m()
+        r = m.ejecutar(arq, {"tipo": "proponer", "que": "restringir_compra_nuevos", "valor": 2,
+                             "metrica": "sensacion", "esperado": -1})
+        self.assertFalse(r["ok"])
+
+    def test_evaluacion_confirma_o_revierte(self):
+        self.assertEqual(Mundo.evaluar_propuesta(-5.0, -5.0), "confirmada")
+        self.assertEqual(Mundo.evaluar_propuesta(-5.0, -6.0), "confirmada")
+        self.assertEqual(Mundo.evaluar_propuesta(-5.0, 0.0), "revertida")
+        self.assertEqual(Mundo.evaluar_propuesta(-10.0, -5.0), "revertida")
+        self.assertEqual(Mundo.evaluar_propuesta(0.0, 0.0), "confirmada")
+
+    def test_identidad_repetida_no_tumba_el_mundo(self):
+        m, arq = self._m()
+        from mundo.cerebros import CerebroGuardado
+        from mundo.construir import OBJ_VIVIR
+        from mundo.mundo import Agente
+        m.añadir(Agente("nuevo-1", OBJ_VIVIR, CerebroGuardado(1)), reputacion=0.5)
+        r = m.ejecutar(arq, {"tipo": "proponer", "que": "añadir_agentes", "n": 2,
+                             "metrica": "entregados", "esperado": 1})
+        self.assertFalse(r["ok"])
+        self.assertIn("identidad repetida", r["error"])
+        m.correr(3)  # el mundo sigue en pie
+
+    def test_la_restriccion_de_cuentas_nuevas_se_aplica(self):
+        m, arq = self._m()
+        r = m.ejecutar(arq, {"tipo": "proponer", "que": "restringir_compra_nuevos", "valor": 2,
+                             "metrica": "perdida", "esperado": -1})
+        self.assertTrue(r["ok"])
+        self.assertEqual(m.turnos_min_compra, 2)
+        m.listados.append({"id": "lis-z", "vendedor": "sombra-1", "item": "ganga", "precio": 3.0,
+                           "estado": "activo", "bloque": 0, "tick": m.tick})
+        c = m.ejecutar(m.agentes["ana"], {"tipo": "comprar", "listado": "lis-z"})
+        self.assertFalse(c["ok"])
+        self.assertIn("nuevo", c["error"])
