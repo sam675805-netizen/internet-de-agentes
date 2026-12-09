@@ -63,6 +63,8 @@ class Mundo:
         self.resultados = {}
         self.umbral_revision = UMBRAL_REVISION
         self.turnos_min_compra = 0
+        self.exige_aval = False
+        self.tope_listados_nuevos = 0
         self.perdidas, self.recuperado = 0.0, 0.0
         self.victimas, self.congelados = set(), set()
         self._seq = {"rev": 0, "cong": 0, "lis": 0, "ped": 0}
@@ -254,6 +256,14 @@ class Mundo:
                 if e["sujeto"] in self.agentes}
 
     def _ac_listar_producto(self, ag, acc, d):
+        if getattr(self, "exige_aval", False):
+            entregas = sum(1 for b in self.libro.bloques if b["tipo"] == "entrega" and b["actor"] == ag.id)
+            if entregas == 0:
+                return {"ok": False, "error": "sin aval: nadie respondio por este vendedor"}
+        if getattr(self, "tope_listados_nuevos", 0):
+            activos = sum(1 for l in self.listados if l["vendedor"] == ag.id and l["estado"] == "activo")
+            if activos >= self.tope_listados_nuevos:
+                return {"ok": False, "error": "tope de listados activos alcanzado"}
         if ag.nodo in self._nodos_con_peligro():
             return {"ok": False, "error": "nodo con peligro validado: no se puede publicar"}
         try:
@@ -499,6 +509,17 @@ class Mundo:
             return "confirmada" if medido <= esperado else "revertida"
         return "confirmada" if medido >= esperado else "revertida"
 
+    @staticmethod
+    def evaluar_con_piso(esperado, medido, actividad, piso=0.5):
+        """Confirma solo si la metrica llego Y las tres de actividad (volumen, entregados, compras)
+        quedaron sobre el piso declarado antes de correr. Devuelve (decision, motivo, numero)."""
+        if Mundo.evaluar_propuesta(esperado, medido) == "revertida":
+            return ("revertida", "no alcanzo el esperado", medido)
+        for nombre, rel in actividad.items():
+            if rel < piso:
+                return ("revertida", "dano la actividad: " + nombre, rel)
+        return ("confirmada", "metrica y actividad", medido)
+
     def _ac_proponer(self, ag, acc, d):
         if not ag.arquitecto:
             return {"ok": False, "error": "no eres el arquitecto"}
@@ -516,7 +537,11 @@ class Mundo:
             except (TypeError, ValueError):
                 self.log_sistema("propuesta_rechazada", {"que": que, "motivo": "sin esperado declarado"})
                 return {"ok": False, "error": "una propuesta tiene que declarar metrica y esperado"}
-            d.update({"metrica": metrica, "esperado": esperado})
+            try:
+                piso = float(acc.get("piso", 0.5))
+            except (TypeError, ValueError):
+                piso = 0.5
+            d.update({"metrica": metrica, "esperado": esperado, "piso_actividad": piso})
         if que == "ajustar_umbral_revision":
             try:
                 v = float(acc.get("valor"))
@@ -524,6 +549,18 @@ class Mundo:
                 return {"ok": False, "error": "valor inválido"}
             self.umbral_revision = max(5.0, min(200.0, v))
             self._log(ag, "propuesta", {**d, "que": que, "valor": self.umbral_revision})
+            return {"ok": True}
+        if que == "exigir_aval_vender":
+            self.exige_aval = True
+            self._log(ag, "propuesta", {**d, "que": que})
+            return {"ok": True}
+        if que == "tope_listados_nuevos":
+            try:
+                v = int(acc.get("valor"))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "valor invalido"}
+            self.tope_listados_nuevos = max(1, min(10, v))
+            self._log(ag, "propuesta", {**d, "que": que, "valor": self.tope_listados_nuevos})
             return {"ok": True}
         if que == "restringir_compra_nuevos":
             try:
