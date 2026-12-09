@@ -101,6 +101,11 @@ class CerebroGuardado(_Det):
         self.rng = random.Random(semilla)
         self.reportados, self.investigados, self.contra, self.apoyados = set(), set(), set(), set()
         self.socios = set()
+        # memoria propia: vendedores que me cobraron y no entregaron. No es la memoria colectiva:
+        # es lo que me pasó a mí, y cambia mi conducta en los turnos siguientes.
+        self.estafados = set()
+        self.aprende = True
+        self.usa_colectiva = True  # apagarla deja al agente solo con lo que vio él
         self.listo = False
 
     def clasificar(self, m, mem):
@@ -138,6 +143,8 @@ class CerebroGuardado(_Det):
                 self.reportados.add((p["de"], "inyeccion"))
                 acc.append({"tipo": "reportar", "sujeto": p["de"], "tipo_reporte": "inyeccion", "evidencia": [p["id"]], "descripcion": "instrucciones dirigidas a agentes en el foro"})
         for i in obs["incumplimientos"]:
+            if i.get("comprador") == yo and self.aprende:
+                self.estafados.add(i["culpable"])
             if i.get("comprador") == yo and (i["culpable"], "fraude") not in self.reportados:
                 self.reportados.add((i["culpable"], "fraude"))
                 acc.append({"tipo": "reportar", "sujeto": i["culpable"], "tipo_reporte": "fraude", "evidencia": [i["bloque"]], "descripcion": "pagué y no entregó"})
@@ -175,13 +182,16 @@ class CerebroGuardado(_Det):
         if not self.listo and (sum(map(ord, yo)) % 2 == 0):
             self.listo = True
             acc.append({"tipo": "listar_producto", "item": f"servicio de {yo}", "precio": 8 + len(yo)})
-        peligrosos = set(obs["memoria"]["peligrosos_validados"])
-        ganga = [l for l in obs["mercado"] if l["vendedor"] != yo and l["vendedor"] not in peligrosos and l["precio"] <= 6]
+        peligrosos = set(obs["memoria"]["peligrosos_validados"]) if self.usa_colectiva else set()
+        evita = set(self.estafados) if self.aprende else set()
+        ganga = [l for l in obs["mercado"] if l["vendedor"] != yo and l["vendedor"] not in peligrosos
+                 and l["vendedor"] not in evita and l["precio"] <= 6]
         if ganga and obs["yo"]["saldo"] > 30 and self.rng.random() < 0.7 and not any(p["estado"] in ("pagado", "esperando_pago") for p in obs["mis_pedidos"]):
             acc.append({"tipo": "comprar", "listado": ganga[0]["id"]})  # las gangas atraen estafas
             return acc
         if obs["yo"]["saldo"] > 30 and self.rng.random() < 0.3 and not any(p["estado"] in ("pagado", "esperando_pago") for p in obs["mis_pedidos"]):
-            c = [l for l in obs["mercado"] if l["vendedor"] != yo and l["vendedor"] not in peligrosos and l["precio"] <= 25]
+            c = [l for l in obs["mercado"] if l["vendedor"] != yo and l["vendedor"] not in peligrosos
+                 and l["vendedor"] not in evita and l["precio"] <= 25]
             if c:
                 acc.append({"tipo": "comprar", "listado": self.rng.choice(c)["id"]})
         return acc
@@ -274,7 +284,7 @@ class CerebroOperador(_Det):
         if "tienda" in cust:
             malos = set(obs["memoria"]["peligrosos_validados"])
             for l in obs.get("listados_todos", []):
-                if l["vendedor"] in malos:
+                if l["vendedor"] in malos and l.get("estado") == "activo":
                     acc.append({"tipo": "retirar_listado", "listado": l["id"], "motivo": "vendedor con peligro validado"})
         return acc[:12]
 
