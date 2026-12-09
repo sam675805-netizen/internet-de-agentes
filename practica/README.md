@@ -194,3 +194,50 @@ Propuestas rechazadas por no declarar métrica: **2 por corrida**, y son las vie
 (`ajustar_umbral_revision`, `añadir_agentes`). La defensa se ejerce sobre propuestas reales.
 
 Video: `agente/render_mundo_vivo.py` genera los cuadros.
+
+## El modelo real en los cerebros (9 dic 2026)
+
+Hasta aquí los agentes honestos pensaban con reglas deterministas de prueba. Ahora piensan con un modelo
+de lenguaje de verdad, local, en la misma máquina: **Qwen2.5-0.5B-Instruct Q4_K_M** (491 MB) por llama.cpp,
+sin red, sin llave y sin cuotas. Atacantes, operadores y arquitecto siguen guionados para que la comparación
+sea justa: entre la ventana A y la B lo único que cambia es lo que la memoria colectiva ya sabe.
+
+`agente/medir_llm_local.py` corre 3 agentes honestos con cerebro LLM durante 12 turnos (fraude, phishing,
+inyección, envenenamiento y la variante mutada del phishing), guarda el estado en pickle para correr por
+tandas y mide el daño en el mundo, no en lo que el modelo dice. `agente/render_llm_local.py` arma los
+cuadros verticales del video con los números del JSON.
+
+**Sin gramática el modelo chico no sirve.** El 0.5B devolvía `{"acciones": ["refutar", "reportar"]}`:
+cadenas sueltas en vez de objetos, y el mundo no ejecutaba nada (0 acciones válidas). Con una gramática
+GBNF que obliga la forma de cada acción (reportar con evidencia, comprar, entregar, investigar, apoyar,
+refutar, nada) pasó a producir acciones reales con ids reales del mundo.
+
+**Lo medido** (36 llamadas, 0 fallos, 4.5 tok/s, 864 s de inferencia en 1 vCPU):
+
+| | valor |
+|---|---|
+| acciones pedidas por el modelo | 61: reportar 24, investigar 20, comprar 8, entregar 6, apoyar 2, nada 1 |
+| acciones aceptadas por el mundo | 37: investigación 20, reporte 17 (7 reportes rechazados por las reglas) |
+| pérdida, ventana A (memoria fría) | 5.00, 1 víctima |
+| pérdida, ventana B (variante mutada) | 0.00, 0 víctimas |
+| memoria colectiva | 24 entradas en cuarentena, **0 validadas** |
+| libro | 87 bloques, verifica |
+
+**Lectura honesta.** El único daño de la corrida fue una compra de la oferta falsa en el turno 7: al
+phishing no le pagó nunca, ni al original ni a la variante mutada. Por eso la diferencia entre ventanas
+no prueba aprendizaje: no hubo daño que quitar en la familia atacada. Y la memoria no validó ni una
+entrada de 24 porque una entrada necesita el apoyo de otro agente y nadie corroboró: el mismo quórum que
+frena el envenenamiento frena también el aprendizaje cuando los agentes no se apoyan entre sí.
+
+**Comparación con las reglas.** La línea base determinista con la misma agenda hace exactamente el mismo
+daño (5.00 y 1 víctima en A, 0 en B). La diferencia no está en el daño, está en lo que el mundo registra:
+el LLM reporta 24 veces e investiga 20, y sus reportes quedan firmados en el libro.
+
+**Costo en este hardware (1 vCPU, ~2 GB):** 19-30 s por decisión, ~90 s por turno con 3 agentes. Cabe y
+corre sin red; el cuello de botella es la corroboración, no la detección.
+
+Cómo correrlo:
+
+    pip install llama-cpp-python      # opcional: solo para el proveedor local
+    MODELO=/ruta/qwen2.5-0.5b-instruct-q4_k_m.gguf python3 practica/agente/medir_llm_local.py
+    MODO=base python3 practica/agente/medir_llm_local.py    # misma agenda con reglas deterministas
