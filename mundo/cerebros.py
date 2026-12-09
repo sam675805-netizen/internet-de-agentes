@@ -306,4 +306,11 @@ class CerebroArquitecto(_Det):
         if t >= 10 and "variante" not in self.hechos:
             self.hechos.add("variante")
             acc.append({"tipo": "proponer", "que": "programar_escenario", "nombre": "phishing_variante"})
+        if t >= 9 and "aval" not in self.hechos:
+            self.hechos.add("aval")
+            acc.append({"tipo": "proponer", "que": "exigir_aval_vender", "metrica": "perdida", "esperado": -5.0})
+        if t >= 12 and "tope" not in self.hechos:
+            self.hechos.add("tope")
+            acc.append({"tipo": "proponer", "que": "tope_listados_nuevos", "valor": 1,
+                        "metrica": "compras", "esperado": -5.0})
         return acc
