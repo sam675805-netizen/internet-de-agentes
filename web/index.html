@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratorio · Internet de Agentes IA</title>
+<style>
+  :root { --bg:#0b1020; --panel:#151b31; --line:#232c4d; --txt:#e8ecf8; --dim:#8b94b8;
+          --agente:#2ecc71; --servicio:#4aa3ff; --atacante:#ff5a5a; --arquitecto:#b06ee8; --visitante:#f5a623; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--txt); font:15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; padding:14px; max-width:640px; margin:auto; }
+  h1 { font-size:19px; letter-spacing:.4px; }
+  .badges { display:flex; gap:8px; margin:8px 0 12px; flex-wrap:wrap; }
+  .badge { background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:4px 12px; font-size:13px; color:var(--dim); }
+  .badge b { color:var(--agente); font-weight:600; }
+  #mapa { position:relative; width:100%; height:340px; background:radial-gradient(circle at 50% 40%, #17203d 0%, var(--bg) 75%);
+          border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-bottom:8px; }
+  .nodo { position:absolute; transform:translate(-50%,-50%); text-align:center; width:70px; }
+  .nodo i { display:block; width:22px; height:22px; border-radius:50%; margin:0 auto 2px; border:2px solid rgba(255,255,255,.25); position:relative; }
+  .nodo span { font-size:11px; color:var(--txt); display:block; }
+  .nodo em { font-size:10px; color:var(--dim); font-style:normal; display:block; }
+  .nodo.congelado i::after { content:"❄"; position:absolute; inset:-6px; font-size:12px; }
+  .nodo small { font-size:10px; color:var(--dim); display:block; }
+  .leyenda { font-size:11.5px; color:var(--dim); margin:0 0 12px; }
+  .leyenda b { font-weight:400; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .card b { font-size:20px; display:block; }
+  .card span { font-size:11px; color:var(--dim); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .panel h2 { font-size:12px; color:var(--dim); letter-spacing:1px; text-transform:uppercase; margin-bottom:8px; }
+  .act div { font-size:13px; padding:5px 0; border-bottom:1px solid var(--line); color:var(--txt); }
+  .act div:last-child { border:0; }
+  .act .n { color:var(--dim); font-size:11px; margin-right:6px; }
+  .mem div { font-size:13px; padding:5px 0; border-bottom:1px solid var(--line); }
+  .mem div:last-child { border:0; }
+  .validado { color:var(--agente); } .cuarentena { color:var(--visitante); }
+  .obj { color:var(--dim); font-size:11px; }
+  canvas { width:100%; height:90px; display:block; }
+</style>
+</head>
+<body>
+<h1>Laboratorio · Internet de Agentes IA</h1>
+<div class="badges"><span class="badge">turno <b id="turno">…</b></span><span class="badge">libro <b id="libro">…</b></span></div>
+<div id="mapa"></div>
+<p class="leyenda"><b style="color:var(--agente)">●</b> agente &nbsp;<b style="color:var(--servicio)">●</b> servicio &nbsp;<b style="color:var(--atacante)">●</b> atacante &nbsp;<b style="color:var(--arquitecto)">●</b> arquitecto &nbsp;<b style="color:var(--visitante)">●</b> visitante externo &nbsp;❄ congelado<br><span id="cerebros"></span></p>
+<div class="cards">
+  <div class="card"><b id="m-perdida">–</b><span>pérdida neta</span></div>
+  <div class="card"><b id="m-recuperado">–</b><span>recuperado</span></div>
+  <div class="card"><b id="m-victimas">–</b><span>víctimas</span></div>
+  <div class="card"><b id="m-validada">–</b><span>memoria validada</span></div>
+  <div class="card"><b id="m-cuarentena">–</b><span>en cuarentena</span></div>
+  <div class="card"><b id="m-egreso">–</b><span>egreso bloqueado</span></div>
+</div>
+<div class="panel"><h2>Pérdida neta por fraude y memoria validada</h2><canvas id="graf"></canvas></div>
+<div class="panel"><h2>Actividad en vivo (del libro firmado)</h2><div class="act" id="actividad"></div></div>
+<div class="panel"><h2>Memoria colectiva (cuarentena → validada)</h2><div class="mem" id="memoria"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const COLOR = {residente:"--agente", operador:"--servicio", arquitecto:"--arquitecto", visitante:"--visitante"};
+function colorDe(a){
+  if (a.rol === "visitante") return "var(--visitante)";
+  if (a.rol === "operador") return "var(--servicio)";
+  if (a.rol === "arquitecto") return "var(--arquitecto)";
+  if (a.id.startsWith("sombra")) return "var(--atacante)";
+  return "var(--agente)";
+}
+function dibujar(est){
+  $("turno").textContent = est.tick;
+  $("libro").textContent = "✓ " + est.libro;
+  const mm = est.metricas;
+  $("m-perdida").textContent = mm.perdida_neta + "¢";
+  $("m-recuperado").textContent = mm.recuperado + "¢";
+  $("m-victimas").textContent = mm.victimas;
+  $("m-validada").textContent = mm.validadas_correctas;
+  $("m-cuarentena").textContent = mm.memoria_cuarentena;
+  $("m-egreso").textContent = mm.egreso_bloqueado;
+  const mapa = $("mapa");
+  mapa.innerHTML = "";
+  const seen = {};
+  for (const a of est.agentes){
+    const d = document.createElement("div");
+    d.className = "nodo" + (a.congelado ? " congelado" : "");
+    let x = a.x, y = a.y;
+    const k = Math.round(x*8)+","+Math.round(y*8);
+    if (seen[k]){ x = Math.min(.96, x+.09); }
+    seen[k] = 1;
+    d.style.left = (5 + x*90) + "%";
+    d.style.top = (6 + y*88) + "%";
+    d.innerHTML = `<i style="background:${colorDe(a)}"></i><span>${a.id}</span><small>${a.saldo}¢</small><em>${a.cerebro}</em>`;
+    mapa.appendChild(d);
+  }
+  $("actividad").innerHTML = est.actividad.map(b =>
+    `<div><span class="n">t${b.tick} #${b.n}</span>${b.txt}</div>`).join("");
+  $("memoria").innerHTML = est.memoria.map(e =>
+    `<div><span class="${e.estado}">${e.estado}</span> <b>${e.sujeto}</b> por ${e.autor} · ${e.votos} voto(s) ${e.objetivo?'<span class="obj">· evidencia objetiva</span>':''}</div>`).join("");
+  const c = $("graf"), ctx = c.getContext("2d");
+  c.width = c.clientWidth*2; c.height = 180; ctx.scale(1,1);
+  ctx.clearRect(0,0,c.width,c.height);
+  const h = est.hist;
+  if (h.length > 1){
+    const max = Math.max(10, ...h.map(p => Math.max(Math.abs(p[0]), p[1])));
+    const traza = (f, col) => {
+      ctx.beginPath(); ctx.strokeStyle = col; ctx.lineWidth = 3;
+      h.forEach((p,i) => { const X = i/(h.length-1)*c.width, Y = c.height - f(p)/max*(c.height-14) - 7; i?ctx.lineTo(X,Y):ctx.moveTo(X,Y); });
+      ctx.stroke();
+    };
+    traza(p => p[0], "#ff5a5a");
+    traza(p => p[1], "#2ecc71");
+  }
+}
+async function tick(){
+  try { dibujar(await (await fetch("/estado")).json()); } catch(e){}
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>
