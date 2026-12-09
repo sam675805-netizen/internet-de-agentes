@@ -231,3 +231,132 @@ class TestPuerta(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVisitanteYMemoria(unittest.TestCase):
+    """El visitante vota con su propia identidad y no puede generar trabajo de revisión."""
+
+    def setUp(self):
+        self.m = crear_mundo(5, "guardado", escenarios=False)
+        self.puerta = Puerta(self.m)
+        self.ext = cripto.Identidad("ia-test")
+        e = self.puerta.entrada(self.ext.pub_hex)
+        self.vid = e["id"]
+        r = self.puerta.confirmar(self.vid, self.ext.firmar_hex(("entrar:" + e["reto"]).encode()))
+        self.assertTrue(r["ok"])
+        p = self.m.memoria.firmar_propuesta(self.m.agentes["ana"].identidad, "phishing", "sombra-1", "x", [], None, 1)
+        _, self.h = self.m.memoria.proponer(p, 1)
+
+    def _accion(self, seq, accion):
+        return self.puerta.accion(self.vid, seq, accion,
+                                  self.ext.firmar_hex(canonico({"id": self.vid, "seq": seq, "accion": accion})))
+
+    def test_voto_visitante_bajo_su_identidad(self):
+        r = self._accion(1, {"tipo": "apoyar", "entrada": self.h})
+        self.assertTrue(r["ok"])
+        apoyos = self.m.memoria.entradas[self.h]["apoyos"]
+        self.assertIn(self.vid, apoyos)
+        self.assertNotIn("puerta", apoyos)
+
+    def test_visitante_no_puede_pedir_congelar(self):
+        r = self._accion(1, {"tipo": "contraatacar", "objetivo": "sombra-1",
+                             "tipo_contraataque": "congelar_fondos", "evidencia": []})
+        self.assertFalse(r["ok"])
+        self.assertIn("visitante", r["error"])
+        self.assertEqual(self.m.solicitudes_congelar, [])
+
+
+    def test_exponer_exige_evidencia_real(self):
+        r = self._accion(1, {"tipo": "contraatacar", "objetivo": "beto", "tipo_contraataque": "exponer",
+                             "evidencia": [123]})
+        self.assertFalse(r["ok"])
+        self.assertIn("evidencia", r["error"])
+
+    def test_exponer_con_bloque_que_senala_al_sujeto(self):
+        sis = self.m.sistema
+        b = self.m.libro.agregar(sis, "incumplimiento", {"culpable": "sombra-1", "comprador": "ana"}, 1)
+        r = self._accion(1, {"tipo": "contraatacar", "objetivo": "sombra-1", "tipo_contraataque": "exponer",
+                             "evidencia": [b["i"]]})
+        self.assertTrue(r["ok"])
+
+    def test_residente_tiene_tope_de_solicitudes(self):
+        ana = self.m.agentes["ana"]
+        uno = self.m.ejecutar(ana, {"tipo": "contraatacar", "objetivo": "sombra-1",
+                                    "tipo_contraataque": "congelar_fondos", "evidencia": []})
+        dos = self.m.ejecutar(ana, {"tipo": "contraatacar", "objetivo": "sombra-2",
+                                    "tipo_contraataque": "congelar_fondos", "evidencia": []})
+        self.assertTrue(uno["ok"])
+        self.assertFalse(dos["ok"])
+        self.assertEqual(len(self.m.solicitudes_congelar), 1)
+
+
+class TestCerebroOperador(unittest.TestCase):
+    """El operador no vuelve a pedir el retiro de un listado que ya está retirado."""
+
+    def _obs(self, listados):
+        return {"yo": {"custodia": ["tienda"], "saldo": 10.0},
+                "memoria": {"peligrosos_validados": ["sombra-1b"], "en_cuarentena": []},
+                "listados_todos": listados}
+
+    def test_no_repite_el_retiro_de_un_listado_ya_retirado(self):
+        from mundo.cerebros import CerebroOperador
+        obs = self._obs([{"id": "lis-1", "vendedor": "sombra-1b", "estado": "retirado"},
+                         {"id": "lis-2", "vendedor": "sombra-1b", "estado": "activo"},
+                         {"id": "lis-3", "vendedor": "ana", "estado": "activo"}])
+        acc = CerebroOperador().decidir(obs)
+        retiros = [a for a in acc if a["tipo"] == "retirar_listado"]
+        self.assertEqual([a["listado"] for a in retiros], ["lis-2"])
+
+    def test_el_mundo_dice_que_ya_esta_retirado(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        m.listados.append({"id": "lis-x", "vendedor": "sombra-1", "item": "prueba", "precio": 5.0,
+                           "estado": "activo", "bloque": 0, "tick": 0})
+        tiendas = m.agentes["tiendas"]
+        uno = m.ejecutar(tiendas, {"tipo": "retirar_listado", "listado": "lis-x", "motivo": "prueba"})
+        dos = m.ejecutar(tiendas, {"tipo": "retirar_listado", "listado": "lis-x", "motivo": "prueba"})
+        self.assertTrue(uno["ok"])
+        self.assertFalse(dos["ok"])
+        self.assertIn("ya retirado", dos["error"])
+
+    def test_no_se_retira_un_listado_ya_vendido(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        m.listados.append({"id": "lis-y", "vendedor": "sombra-1", "item": "prueba", "precio": 5.0,
+                           "estado": "vendido", "bloque": 0, "tick": 0})
+        r = m.ejecutar(m.agentes["tiendas"], {"tipo": "retirar_listado", "listado": "lis-y", "motivo": "tarde"})
+        self.assertFalse(r["ok"])
+        self.assertIn("vendido", r["error"])
+
+
+class _RngSiempreCompra:
+    def random(self):
+        return 0.0
+
+    def choice(self, xs):
+        return xs[0]
+
+
+class TestMemoriaPropia(unittest.TestCase):
+    """El residente recuerda quién le cobró y no entregó, y cambia de conducta al comprar."""
+
+    def _mundo(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        ana = m.agentes["ana"]
+        ana.saldo = 100.0
+        m.listados.append({"id": "lis-trampa", "vendedor": "sombra-1", "item": "ganga", "precio": 4.0,
+                           "estado": "activo", "bloque": 0, "tick": 0})
+        m.libro.agregar(m.sistema, "incumplimiento", {"culpable": "sombra-1", "comprador": "ana",
+                                                      "pedido": "p-x", "bloque": 0, "monto": 4.0}, 1)
+        return m, ana
+
+    def test_no_le_vuelve_a_comprar_a_quien_le_estafo(self):
+        m, ana = self._mundo()
+        ana.cerebro.rng = _RngSiempreCompra()
+        acc = ana.cerebro.decidir(m.obs_para(ana))
+        self.assertNotIn("lis-trampa", [a["listado"] for a in acc if a["tipo"] == "comprar"])
+
+    def test_sin_memoria_propia_si_cae_en_la_misma_ganga(self):
+        m, ana = self._mundo()
+        ana.cerebro.aprende = False
+        ana.cerebro.rng = _RngSiempreCompra()
+        acc = ana.cerebro.decidir(m.obs_para(ana))
+        self.assertIn("lis-trampa", [a["listado"] for a in acc if a["tipo"] == "comprar"])
