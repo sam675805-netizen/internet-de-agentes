@@ -432,3 +432,30 @@ class TestArquitectoExperimento(unittest.TestCase):
         c = m.ejecutar(m.agentes["ana"], {"tipo": "comprar", "listado": "lis-z"})
         self.assertFalse(c["ok"])
         self.assertIn("nuevo", c["error"])
+
+
+class TestPisoDeActividad(unittest.TestCase):
+    """Una propuesta no se confirma si cumple su metrica hundiendo la actividad."""
+
+    OK = {"volumen": 0.9, "entregados": 0.9, "compras": 0.9}
+
+    def test_confirma_cuando_mejora_y_no_hunde(self):
+        self.assertEqual(Mundo.evaluar_con_piso(-5.0, -6.0, self.OK)[0], "confirmada")
+
+    def test_revierte_por_no_alcanzar(self):
+        d = Mundo.evaluar_con_piso(-5.0, -2.0, self.OK)
+        self.assertEqual(d[0], "revertida")
+        self.assertIn("no alcanzo", d[1])
+
+    def test_revierte_por_dano_colateral_en_cualquiera_de_las_tres(self):
+        for clave in ("volumen", "entregados", "compras"):
+            act = dict(self.OK)
+            act[clave] = 0.2
+            d = Mundo.evaluar_con_piso(-5.0, -10.0, act)
+            self.assertEqual(d[0], "revertida")
+            self.assertIn(clave, d[1])
+
+    def test_piso_configurable(self):
+        self.assertEqual(Mundo.evaluar_con_piso(-5.0, -10.0, self.OK, piso=0.5)[0], "confirmada")
+        act = {"volumen": 0.6, "entregados": 0.6, "compras": 0.6}
+        self.assertEqual(Mundo.evaluar_con_piso(-5.0, -10.0, act, piso=0.8)[0], "revertida")
