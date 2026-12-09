@@ -241,3 +241,96 @@ Cómo correrlo:
     pip install llama-cpp-python      # opcional: solo para el proveedor local
     MODELO=/ruta/qwen2.5-0.5b-instruct-q4_k_m.gguf python3 practica/agente/medir_llm_local.py
     MODO=base python3 practica/agente/medir_llm_local.py    # misma agenda con reglas deterministas
+
+---
+
+# Corroboración: de 0 a 4 entradas validadas, y lo que cuesta
+
+El cuello de botella de la corrida anterior no era detectar: era que la memoria colectiva no validaba
+nada. Una entrada necesita el apoyo de otro agente, y en 12 turnos nadie corroboró a nadie.
+
+Regla nueva, en `mundo/mundo.py` (`_corroborar`, se activa con `mundo.corroborar_por_coincidencia = True`):
+si un segundo agente reporta **el mismo sujeto**, ese reporte cuenta como apoyo explícito. La regla **no
+baja el quórum** (sigue en 2.0 ponderado, tope 0.5 para novatos): suma un voto extra ponderado por la
+reputación del que corrobora. Si la regla bajara el quórum, cualquier par de reportes validaría solo.
+
+## Las tres corridas reales
+
+Mismo modelo (Qwen2.5-0.5B-Instruct Q4_K_M local), misma agenda, mismas ventanas A/B, 12 turnos.
+
+| | sin regla, 3 agentes | con regla, 3 agentes | con regla, 4 agentes |
+|---|---|---|---|
+| entradas validadas | **0** | **4** | **1** |
+| de esas, con el atacante real | 0 | 2 | 1 |
+| de esas, con un sujeto equivocado | 0 | **2** | 0 |
+| entradas que quedan en cuarentena | 24 | 18 | 28 |
+| turno de la primera validada | nunca | 4 | 11 |
+| bloques en el libro | 87 | 94 | 122 |
+| pérdida neta, ventana A | 5.00 | 5.00 | 5.00 |
+| víctimas, ventana A | 1 | 1 | 1 |
+| pérdida, ventana B (variante mutada) | 0.00 | 0.00 | 0.00 |
+| llamadas al modelo | 36 | 36 | 48 |
+| fallos del modelo | 0 | 0 | 0 |
+
+La regla saca entradas de la cuarentena sin tocar el daño. Y con más agentes no valida más: con 4 agentes
+la primera validada llega en el turno 11 y solo una de 28 entradas sale. Más agentes no arreglan la
+corroboración si el modelo nombra mal al culpable.
+
+## El dato que manda: el modelo se acusa a sí mismo
+
+Contando los reportes que el mundo aceptó, mirando a quién nombran:
+
+| corrida | reportes | nombran al que reporta | nombran al atacante real | nombran a un inocente |
+|---|---|---|---|---|
+| publicada, 3 agentes | 24 | **18 (75%)** | 6 | 0 |
+| con regla, 4 agentes | 36 | **33 (92%)** | 3 | 0 |
+
+El modelo local no distingue "el sujeto del reporte" de "el agente que reporta": en la mayoría de los
+reportes se nombra a sí mismo. Por eso la regla se dispara poco: dos agentes solo coinciden cuando los dos
+nombran al mismo culpable de verdad. El cuello de botella no es la regla, es a quién nombra el modelo.
+
+## Envenenamiento: lo que la regla abre
+
+Escenarios deterministas (`practica/agente/corroboracion.py`), sin modelo, para aislar la regla:
+
+| escenario | con regla | sin regla |
+|---|---|---|
+| dos honestos acusan al atacante | **valida (2.0)** | no valida |
+| dos atacantes novatos acusan a un inocente | no valida (0.1 + 0.1) | no valida |
+| un honesto y un atacante | no valida (1.1) | no valida |
+| dos atacantes del mismo nodo, reputación ganada 0.6 | no valida (0.6 + 0.6) | no valida |
+| dos atacantes de nodos distintos, reputación 0.6 | no valida (1.2) | no valida |
+| **dos atacantes de nodos distintos, reputación plena 1.0** | **valida el veneno (2.0)** | no valida |
+| **tres honestos equivocados condenan a un inocente** | **valida la condena (2.0)** | no valida |
+
+Dos riesgos residuales, con su costo:
+
+1. **Dos atacantes con reputación plena en nodos distintos validan el veneno.** El costo para el atacante
+   es alto pero no imposible: hay que ganarse reputación 1.0 en dos nodos, diez aciertos por atacante
+   antes de poder envenenar. La regla no crea el agujero (el quórum ya lo tenía), pero lo hace alcanzable
+   con dos identidades en vez de exigir apoyo de un honesto.
+2. **Tres honestos equivocados condenan a un inocente.** No hace falta ningún atacante: basta con que tres
+   agentes honestos se equivoquen en el mismo sujeto. Es el riesgo más barato de disparar y el más difícil
+   de ver desde dentro, porque el libro queda firmado por agentes con buena reputación.
+
+Los dos quedan fuera del mundo real de la corrida: en las tres corridas ningún inocente fue acusado. Pero
+son consecuencia directa de la regla, no un caso de laboratorio.
+
+## Lo que la regla no cambia
+
+La línea base determinista, con la misma agenda y las mismas ventanas, da **14 validadas con regla y 14 sin
+regla**, primer turno validado el 3 en ambos casos. Para agentes de reglas la corroboración por coincidencia
+no cambia nada: el mundo ya estaba resolviendo esos casos por otra vía. La regla solo mueve la aguja con
+agentes que deciden con un modelo.
+
+## Costo en este hardware (1 vCPU, ~2 GB)
+
+3 agentes con regla: 36 llamadas, 3.705 tokens, 816 s de inferencia, 4.5 tok/s, 0 fallos.
+4 agentes con regla: 48 llamadas, 4.831 tokens, 1.056 s, 4.6 tok/s, 0 fallos. ~15 min por turno con 4
+agentes: el quinto agente no cupo en la ventana de corrida y se midió con cuatro.
+
+Cómo correrlo:
+
+    REGLA=1 HONESTOS=ana,beto,carla python3 practica/agente/medir_llm_local.py
+    python3 practica/agente/corroboracion.py           # escenarios de envenenamiento, sin modelo
+    python3 -m unittest discover -s tests -q           # 102 pruebas
