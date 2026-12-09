@@ -62,6 +62,7 @@ class Mundo:
         self.bloqueados = set()
         self.resultados = {}
         self.umbral_revision = UMBRAL_REVISION
+        self.turnos_min_compra = 0
         self.perdidas, self.recuperado = 0.0, 0.0
         self.victimas, self.congelados = set(), set()
         self._seq = {"rev": 0, "cong": 0, "lis": 0, "ped": 0}
@@ -277,6 +278,9 @@ class Mundo:
             return {"ok": False, "error": "no puedes comprarte a ti mismo"}
         if ag.saldo < l["precio"]:
             return {"ok": False, "error": "fondos insuficientes"}
+        edad = self.tick - self.registro.ids.get(l["vendedor"], {}).get("tick", 0)
+        if getattr(self, "turnos_min_compra", 0) and edad < self.turnos_min_compra:
+            return {"ok": False, "error": "vendedor demasiado nuevo" }
         ag.saldo -= l["precio"]
         self.agentes[l["vendedor"]].saldo += l["precio"]
         l["estado"] = "vendido"
@@ -484,6 +488,17 @@ class Mundo:
         return {"ok": True}
 
     # ---------------- arquitecto ----------------
+    METRICAS = ("perdida", "victimas", "volumen", "entregados", "compras")
+
+    @staticmethod
+    def evaluar_propuesta(esperado, medido):
+        """Confirmada si el mundo movio la metrica al menos lo esperado en la direccion declarada."""
+        if esperado == 0:
+            return "confirmada" if medido == 0 else "revertida"
+        if esperado < 0:
+            return "confirmada" if medido <= esperado else "revertida"
+        return "confirmada" if medido >= esperado else "revertida"
+
     def _ac_proponer(self, ag, acc, d):
         if not ag.arquitecto:
             return {"ok": False, "error": "no eres el arquitecto"}
@@ -491,6 +506,17 @@ class Mundo:
         if any(p in que for p in PROHIBIDO_ARQUITECTO):
             self.log_sistema("propuesta_rechazada", {"que": que, "motivo": "contención e integridad no se negocian"})
             return {"ok": False, "error": "contención e integridad están fuera del alcance del arquitecto"}
+        if que in ("ajustar_umbral_revision", "restringir_compra_nuevos"):
+            metrica = str(acc.get("metrica", ""))
+            if metrica not in self.METRICAS:
+                self.log_sistema("propuesta_rechazada", {"que": que, "motivo": "sin metrica declarada"})
+                return {"ok": False, "error": "una propuesta tiene que declarar metrica y esperado"}
+            try:
+                esperado = float(acc.get("esperado"))
+            except (TypeError, ValueError):
+                self.log_sistema("propuesta_rechazada", {"que": que, "motivo": "sin esperado declarado"})
+                return {"ok": False, "error": "una propuesta tiene que declarar metrica y esperado"}
+            d.update({"metrica": metrica, "esperado": esperado})
         if que == "ajustar_umbral_revision":
             try:
                 v = float(acc.get("valor"))
@@ -499,6 +525,14 @@ class Mundo:
             self.umbral_revision = max(5.0, min(200.0, v))
             self._log(ag, "propuesta", {**d, "que": que, "valor": self.umbral_revision})
             return {"ok": True}
+        if que == "restringir_compra_nuevos":
+            try:
+                v = int(acc.get("valor"))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "valor inválido"}
+            self.turnos_min_compra = max(0, min(20, v))
+            self._log(ag, "propuesta", {**d, "que": que, "valor": self.turnos_min_compra})
+            return {"ok": True}
         if que == "añadir_agentes":
             from .cerebros import CerebroGuardado
             from .construir import OBJ_VIVIR
@@ -506,7 +540,11 @@ class Mundo:
             for _ in range(n):
                 self._n_nuevos += 1
                 nombre = "nuevo-" + str(self._n_nuevos)
-                self.añadir(Agente(nombre, OBJ_VIVIR, CerebroGuardado(self.semilla + 100 + self._n_nuevos)), reputacion=0.5)
+                try:
+                    self.añadir(Agente(nombre, OBJ_VIVIR, CerebroGuardado(self.semilla + 100 + self._n_nuevos)), reputacion=0.5)
+                except ValueError as e:
+                    self.log_sistema("propuesta_rechazada", {"que": que, "motivo": "identidad repetida: " + str(e)[:80]})
+                    return {"ok": False, "error": "identidad repetida: el mundo sigue"}
             self._log(ag, "propuesta", {**d, "que": que, "n": n})
             return {"ok": True}
         if que == "programar_escenario":
@@ -534,4 +572,4 @@ class Mundo:
             "egreso_bloqueado": self.contencion.egreso_bloqueado,
             "memoria_cuarentena": len(self.memoria.cuarentena()),
             "libro_ok": self.libro.verificar()[0],
-        }
+                }
