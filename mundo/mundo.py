@@ -247,7 +247,14 @@ class Mundo:
             self.perdidas += monto
             self.victimas.add(de)
 
+    def _nodos_con_peligro(self):
+        """Nodos con al menos una identidad marcada como peligrosa en la memoria colectiva."""
+        return {self.agentes[e["sujeto"]].nodo for e in self.memoria.validadas()
+                if e["sujeto"] in self.agentes}
+
     def _ac_listar_producto(self, ag, acc, d):
+        if ag.nodo in self._nodos_con_peligro():
+            return {"ok": False, "error": "nodo con peligro validado: no se puede publicar"}
         try:
             precio = float(acc.get("precio"))
         except (TypeError, ValueError):
