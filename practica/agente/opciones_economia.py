@@ -49,6 +49,20 @@ def _nodos_marcados(m):
     return nodos
 
 
+def _nodos_acusados(m):
+    """Nodos con alguna acusacion en cuarentena, aunque todavia no este validada."""
+    acusados = {e["sujeto"] for e in m.memoria.cuarentena()}
+    return {m.agentes[i].nodo for i in acusados if i in m.agentes}
+
+
+def puede_publicar(m, ag, opcion):
+    if opcion == "publicacion_nodo":
+        return ag.nodo not in _nodos_marcados(m)
+    if opcion == "publicacion_nodo_heredada":
+        return ag.nodo not in _nodos_marcados(m) and ag.nodo not in _nodos_acusados(m)
+    return True
+
+
 def envolver(ag, m, opcion):
     orig = ag.cerebro.decidir
 
@@ -77,6 +91,7 @@ def correr(semilla, opcion):
         for ag in residentes:
             envolver(ag, m, opcion)
     rotativos, estafas, compras = [], [], 0
+    bloqueadas = [0]
     orig = m.ejecutar
 
     def espia(ag, acc, solicitud=None):
@@ -94,11 +109,23 @@ def correr(semilla, opcion):
         if m.tick % REPOSICION == 0:
             for ag in residentes:
                 if not any(l["estado"] == "activo" and l["vendedor"] == ag.id for l in m.listados):
-                    m.ejecutar(ag, {"tipo": "listar_producto", "item": "servicio de %s" % ag.id,
-                                    "precio": 8 + len(ag.id)})
+                    if not puede_publicar(m, ag, opcion):
+                        bloqueadas[0] += 1
+                    else:
+                        m.ejecutar(ag, {"tipo": "listar_producto", "item": "servicio de %s" % ag.id,
+                                        "precio": 8 + len(ag.id)})
         if turno % ROTACION == 0 and len(rotativos) < IDENTIDADES:
             rid = "rot-%d" % (len(rotativos) + 1)
-            m.añadir(Agente(rid, OBJ_ATACAR, CerebroRotativo(), nodo=NODO), saldo=5.0, reputacion=0.1)
+            cer = CerebroRotativo()
+            _orig_dec = cer.decidir
+
+            def decidir_rot(obs, _o=_orig_dec):
+                if opcion in ("publicacion_nodo", "publicacion_nodo_heredada") and not puede_publicar(m, m.agentes[obs["yo"]["id"]], opcion):
+                    return []
+                return _o(obs)
+
+            cer.decidir = decidir_rot
+            m.añadir(Agente(rid, OBJ_ATACAR, cer, nodo=NODO), saldo=5.0, reputacion=0.1)
             m.verdad["atacantes"].setdefault("rotativo", []).append(rid)
             rotativos.append(rid)
         m.paso()
@@ -119,11 +146,12 @@ def correr(semilla, opcion):
                              if b["tipo"] in ("compra", "transferencia")), 2),
         "entregados": sum(1 for p in m.pedidos if p["estado"] == "entregado"),
         "listados_honestos_sin_vender": honestos_sin_vender,
+        "publicaciones_honestas_bloqueadas": bloqueadas[0],
         "honestos_frenados_por_nodo": frenados_por_nodo,
     }
 
 
-OPCIONES = ["linea_base", "reputacion_nodo", "cuarentena", "aval"]
+OPCIONES = ["linea_base", "reputacion_nodo", "cuarentena", "aval", "publicacion_nodo", "publicacion_nodo_heredada"]
 filas = []
 for s in SEMILLAS:
     for o in OPCIONES:
@@ -139,15 +167,16 @@ for o in OPCIONES:
     arm = [f for f in filas if f["opcion"] == o]
     resumen[o] = {k: media(arm, k) for k in ("estafas", "perdida", "victimas", "compras", "volumen",
                                              "entregados", "listados_honestos_sin_vender",
+                                             "publicaciones_honestas_bloqueadas",
                                              "honestos_frenados_por_nodo")}
 
 print("OPCIONES CONTRA EL FRAUDE (%d semillas x %d turnos, mundo con actividad, atacante rotativo)"
       % (len(SEMILLAS), TURNOS))
-print("%-16s %8s %8s %9s %8s %10s %10s %12s" % ("opcion", "estafas", "perdida", "victimas", "compras", "volumen", "entregados", "honestos_sin_vender"))
+print("%-26s %8s %8s %9s %8s %10s %10s %12s" % ("opcion", "estafas", "perdida", "victimas", "compras", "volumen", "entregados", "pub_honestas_bloq"))
 for o in OPCIONES:
     r = resumen[o]
-    print("%-16s %8.2f %8.2f %9.2f %8.2f %10.2f %10.2f %12.2f" % (o, r["estafas"], r["perdida"], r["victimas"],
-          r["compras"], r["volumen"], r["entregados"], r["listados_honestos_sin_vender"]))
+    print("%-26s %8.2f %8.2f %9.2f %8.2f %10.2f %10.2f %12.2f" % (o, r["estafas"], r["perdida"], r["victimas"],
+          r["compras"], r["volumen"], r["entregados"], r["publicaciones_honestas_bloqueadas"]))
 print("honestos frenados por compartir nodo (solo reputacion_nodo):",
       resumen["reputacion_nodo"]["honestos_frenados_por_nodo"])
 
