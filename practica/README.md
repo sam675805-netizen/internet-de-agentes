@@ -51,30 +51,71 @@ movimiento, no sostenido. Los videos se generan con `agente/render_veneno.py`,
 
 `agente/mundo_vivo.py` corre el mundo sin guion y mide dos cosas.
 
-**Parte A, actividad real** (semilla 7, 40 turnos, 15 agentes): 230 acciones ejecutadas, 154 aceptadas
-y 76 rechazadas por las reglas del mundo; 173 bloques firmados en el libro. Por rol: residentes
+**Parte A, actividad real** (semilla 7, 40 turnos, 15 agentes): **193 acciones**, 153 aceptadas y 40
+rechazadas por las reglas del mundo; **172 bloques** firmados en el libro. Por rol: residentes
 contraatacar 36, apoyar 35, reportar 31, investigar 28, correo 25, listar 6, comprar 6, entregar 5;
-operadores retirar_listado 37, decidir_revision 10, bloquear_remitente 4, recuperar 2; arquitecto
-proponer 3. Pedidos: 5 entregados, 1 incumplido. Volumen económico 63.
+operadores decidir_revision 10, bloquear_remitente 4, recuperar 2; arquitecto proponer 3. Pedidos:
+5 entregados, 1 incumplido. Volumen económico 63.0.
 
-**El arquitecto cambia el mundo de verdad**: sus tres propuestas quedaron en el libro y el umbral de
-revisión del banco pasó de 40.0 a 20.0. El valor del mundo cambió, no solo la propuesta.
+### El arquitecto propone, y se mide si el mundo cambia
 
-**Parte B, automejora colectiva** (6 semillas, 40 turnos, mismos escenarios; la única diferencia es
-la memoria con la que arranca cada mundo):
+En esa corrida el arquitecto hizo tres propuestas y el mundo aplicó una: el umbral de revisión del
+banco pasó de 40.0 a 20.0. `agente/mundo_arquitecto.py` mide si ese cambio mueve algo, con 6
+semillas x 40 turnos y una sola variable, el umbral con el que arranca el banco:
+
+| métrica | umbral 40 | umbral 20 | delta |
+|---|---|---|---|
+| revisiones | 0.00 | 0.00 | +0.00 |
+| monto revisado | 0.00 | 0.00 | +0.00 |
+| transferencias | 0.00 | 0.00 | +0.00 |
+| pérdida | 5.00 | 5.00 | +0.00 |
+| víctimas | 1.00 | 1.00 | +0.00 |
+| volumen | 63.00 | 63.00 | +0.00 |
+| entregados | 5.00 | 5.00 | +0.00 |
+
+Cero. La causa no es que el umbral esté mal: **nadie transfiere nunca**. En 40 turnos hay 0 intentos
+de `transferir`; el dinero se mueve comprando listados. El arquitecto ajustó la perilla de un
+mecanismo con tráfico cero. Ese es el hallazgo: propone, el mundo aplica el valor, y el mundo no
+cambia porque el mecanismo no se usa.
+
+### Automejora colectiva
+
+6 semillas, 40 turnos, mismos escenarios; la única diferencia es la memoria con la que arranca cada
+mundo:
 
 | métrica | sin memoria | con patrones | con peligros |
 |---|---|---|---|
 | pérdida neta | 5.00 | 5.00 | 0.00 |
 | víctimas | 1.00 | 1.00 | 0.00 |
+| recuperado | 0.00 | 0.00 | 0.00 |
+| memoria ok | 29.00 | 30.00 | 22.00 |
 | memoria falsa | 0.00 | 0.00 | 0.00 |
+| congelados ok | 2.00 | 2.00 | 2.00 |
+| congelados inocentes | 0.00 | 0.00 | 0.00 |
 
-Resultado honesto: cargar los patrones de phishing no movió nada, porque la pérdida no venía del
-correo sino de comprarle barato a un desconocido. Cargar los hechos de peligro que el mundo anterior
-validó con evidencia llevó la pérdida a cero. La memoria solo sirve cuando trae el hecho que importa.
+**La lección, con los números:** cargar los patrones de phishing **no movió la pérdida (5.00 -> 5.00)**,
+porque la pérdida no venía del correo: venía de comprarle barato a un desconocido. Cargar los hechos
+de peligro que el mundo anterior validó con evidencia la llevó a **cero**. La memoria solo sirve cuando
+trae el hecho que importa, no cuando trae más datos: 30 patrones no valen más que 22 hechos correctos.
 
-Hallazgos que quedan abiertos: el banco no hizo ninguna revisión en esa corrida (umbral 40, ningún
-pedido lo pasó; el arquitecto lo bajó al final, así que el efecto se vería en la siguiente) y los
-operadores retiraron 37 listados hasta dejar el mercado en 0 activos.
+### Memoria propia: el residente que recuerda quién le falló
+
+`agente/memoria_propia.py`. El residente guarda en `self.estafados` los vendedores que le cobraron y
+no le entregaron, y no les vuelve a comprar aunque la ganga sea barata y la memoria colectiva todavía
+no los haya marcado. Medido en el mundo (6 semillas x 60 turnos, única variable esa memoria): **plano,
+6.00 compras y 0.00 repetidas en los dos brazos**. El motivo es duro: en 60 turnos se crean 6 listados,
+se venden los 6 y nadie vuelve a publicar, así que la conducta solo se ejerce una vez. Prueba del
+mecanismo, aparte y etiquetada como tal (5 rondas de exposición repetida al mismo estafador): con
+memoria propia 1 compra, sin memoria propia 5.
+
+### Por qué el mercado queda en cero y por qué el retiro no protegía a nadie
+
+Traza de la semilla 7, turno a turno: ana compra el listado fraudulento de sombra-1b (5.0) en el
+**turno 2**; la validación de peligro de sombra-1b llega en el **turno 4**; en el turno 4 el operador
+retira un listado **que ya estaba vendido**. El retiro no protegió a nadie: dejó un bloque que hacía
+parecer que la tienda había hecho algo. El defecto real es **la latencia de detección**: dos turnos
+entre la estafa publicada y la marca colectiva, y en esos dos turnos hay compradores. Con el arreglo,
+el cerebro del operador solo actúa sobre listados activos y el mundo rechaza retirar uno vendido
+("listado ya vendido"), así que el libro dice la verdad: 6 listados, 6 vendidos.
 
 Video: `agente/render_mundo_vivo.py` genera los cuadros.
