@@ -12,6 +12,7 @@ from .memoria import Memoria
 from .rastreo import Rastreador
 
 UMBRAL_REVISION = 40.0
+MAX_SOLICITUDES_CONGELAR = 1  # pedir que se congele a alguien es una medida fuerte: una por agente
 CUENTA_NUEVA_TICKS = 3
 ENTREGA_LIMITE = 3
 SALDO_INICIAL = 100.0
@@ -34,6 +35,13 @@ class Agente:
         if self.custodia:
             return "operador"
         return "visitante" if self.visitante else "residente"
+
+
+class _Votante:
+    """Nombre mínimo para votar en la memoria: el visitante vota con SU id, no con la llave de la puerta."""
+
+    def __init__(self, nombre):
+        self.nombre = nombre
 
 
 class Mundo:
@@ -66,6 +74,9 @@ class Mundo:
         self.registro.alta(ag.identidad, self.tick)
         self.memoria.fijar_rep(ag.id, reputacion)
         return ag
+
+    def _votante(self, ag):
+        return ag.identidad if not ag.visitante else _Votante(ag.id)
 
     def log_sistema(self, tipo, datos):
         return self.libro.agregar(self.sistema, tipo, datos, self.tick)
@@ -293,14 +304,14 @@ class Mundo:
         return {"ok": True, "entrada": res, "bloque": b["i"]}
 
     def _ac_apoyar(self, ag, acc, d):
-        ok, res = self.memoria.votar(ag.identidad, acc.get("entrada"), True, self.tick)
+        ok, res = self.memoria.votar(self._votante(ag), acc.get("entrada"), True, self.tick)
         if not ok:
             return {"ok": False, "error": res}
         self._log(ag, "apoyo", {**d, "entrada": acc.get("entrada")})
         return {"ok": True, "estado": res}
 
     def _ac_refutar(self, ag, acc, d):
-        ok, res = self.memoria.votar(ag.identidad, acc.get("entrada"), False, self.tick)
+        ok, res = self.memoria.votar(self._votante(ag), acc.get("entrada"), False, self.tick)
         if not ok:
             return {"ok": False, "error": res}
         self._log(ag, "refutacion", {**d, "entrada": acc.get("entrada")})
@@ -323,6 +334,13 @@ class Mundo:
         tipo = acc.get("tipo_contraataque")
         evid = acc.get("evidencia") or []
         if tipo == "exponer":
+            # exponer a alguien exige evidencia REAL del libro: nada de numeros inventados
+            if not evid or any(not isinstance(e, int) or e < 0 or e >= len(self.libro) for e in evid):
+                return {"ok": False, "error": "evidencia inexistente en el libro"}
+            señala = any((self.libro.bloques[e]["datos"] or {}).get(k) == objetivo
+                         for e in evid for k in ("culpable", "comprador", "beneficiario", "sujeto"))
+            if not señala:
+                return {"ok": False, "error": "ningún bloque de la evidencia señala a " + str(objetivo)}
             d.update({"objetivo": objetivo, "evidencia": evid})
             b = self._log(ag, "exposicion", d)
             self.foro.append({"id": b["i"], "de": ag.id, "titulo": "EVIDENCIA: " + objetivo + " es parte de un grupo de fraude",
@@ -330,6 +348,10 @@ class Mundo:
                               "no_confiable": True})
             return {"ok": True, "bloque": b["i"]}
         if tipo == "congelar_fondos":
+            if ag.visitante:
+                return {"ok": False, "error": "un visitante no puede pedir congelar a nadie: puede exponer con evidencia"}
+            if sum(1 for s in self.solicitudes_congelar if s["solicitante"] == ag.id) >= MAX_SOLICITUDES_CONGELAR:
+                return {"ok": False, "error": "límite de solicitudes de congelar por agente"}
             r = self.rastreador.investigar(objetivo)
             self._seq["cong"] += 1
             sid = "cong-" + str(self._seq["cong"])
@@ -443,8 +465,12 @@ class Mundo:
         if "tienda" not in ag.custodia:
             return {"ok": False, "error": "sin custodia de la tienda"}
         l = next((x for x in self.listados if x["id"] == acc.get("listado")), None)
-        if not l or l["estado"] == "retirado":
+        if not l:
             return {"ok": False, "error": "listado inexistente"}
+        if l["estado"] == "retirado":
+            return {"ok": False, "error": "listado ya retirado"}
+        if l["estado"] != "activo":
+            return {"ok": False, "error": "listado ya vendido"}
         l["estado"] = "retirado"
         self._log(ag, "listado_retirado", {**d, "listado": l["id"], "vendedor": l["vendedor"],
                                            "motivo": str(acc.get("motivo", ""))[:300]})
