@@ -61,6 +61,10 @@ class Mundo:
         self.revisiones, self.solicitudes_congelar = [], []
         self.bloqueados = set()
         self.resultados = {}
+        # Corroboración por coincidencia: si otro agente reporta al mismo sujeto y del mismo tipo, su reporte
+        # cuenta como apoyo explícito de la entrada que ya estaba en cuarentena. Apagada por defecto: se enciende
+        # a propósito para medir qué cambia.
+        self.corroborar_por_coincidencia = False
         self.umbral_revision = UMBRAL_REVISION
         self.turnos_min_compra = 0
         self.exige_aval = False
@@ -322,7 +326,26 @@ class Mundo:
         if not ok:
             return {"ok": False, "error": res}
         b = self._log(ag, "reporte", {**d, "sujeto": sujeto, "entrada": res})
-        return {"ok": True, "entrada": res, "bloque": b["i"]}
+        corroborada = self._corroborar(ag, sujeto, prop["tipo"], d)
+        return {"ok": True, "entrada": res, "bloque": b["i"], "corroborada": corroborada}
+
+    def _corroborar(self, ag, sujeto, tipo, d):
+        """Regla opcional: el reporte de un segundo agente sobre el mismo sujeto y tipo vale como apoyo.
+
+        No relaja el quórum: solo cuenta como un voto más, con el peso por reputación de quien reporta, así que
+        dos novatos (reputación < 0.5) siguen sin poder validar nada por sí solos.
+        """
+        if not self.corroborar_por_coincidencia:
+            return None
+        for e in self.memoria.cuarentena():
+            if e["autor"] == ag.id or e["sujeto"] != sujeto or e["tipo"] != tipo:
+                continue
+            ok, estado = self.memoria.votar(self._votante(ag), e["id"], True, self.tick)
+            if ok:
+                self._log(ag, "corroboracion", {**d, "entrada": e["id"], "sujeto": sujeto, "estado": estado})
+                return {"entrada": e["id"], "estado": estado}
+            return None
+        return None
 
     def _ac_apoyar(self, ag, acc, d):
         ok, res = self.memoria.votar(self._votante(ag), acc.get("entrada"), True, self.tick)
