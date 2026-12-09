@@ -118,4 +118,47 @@ entre la estafa publicada y la marca colectiva, y en esos dos turnos hay comprad
 el cerebro del operador solo actúa sobre listados activos y el mundo rechaza retirar uno vendido
 ("listado ya vendido"), así que el libro dice la verdad: 6 listados, 6 vendidos.
 
+### La regla del nodo, dentro del mundo
+
+`mundo/mundo.py`: `_nodos_con_peligro()` y el guardia en `_ac_listar_producto`. Un listado de un nodo
+con peligro validado **no se puede publicar**. Pruebas: `test_nodo_marcado_no_publica`,
+`test_nodo_limpio_publica`.
+
+`agente/mundo_con_regla.py` mide el antes y el después sobre el mismo mundo con actividad y el mismo
+atacante que rota identidad (4 semillas x 48 turnos; el "antes" es el mismo mundo con la regla anulada
+desde el arnés):
+
+| métrica | antes | después | delta |
+|---|---|---|---|
+| estafas | 5.00 | 1.00 | -4.00 |
+| pérdida | 30.00 | 10.00 | -20.00 |
+| víctimas | 4.00 | 2.00 | -2.00 |
+| compras | 88.75 | 76.25 | -12.50 |
+| volumen | 991.75 | 878.25 | -113.50 |
+| entregados | 80.75 | 73.25 | -7.50 |
+| publicaciones honestas bloqueadas | 0.00 | 8.75 | +8.75 |
+| publicaciones del estafador bloqueadas | 0.00 | 4.00 | +4.00 |
+
+La que queda es siempre la primera identidad. **La costura del diseño:** una identidad nueva puede
+vender en **1 o 2 turnos** desde que nace (1 en `identidad_rotativa.py`, 2 en `mundo_con_regla.py`).
+No hay barrera, es el tiempo de publicar. Su primera venta ocurre siempre antes de que exista
+información sobre ella, y eso no lo arregla ninguna regla del comprador.
+
+### Opciones contra el fraude, medidas
+
+`agente/opciones_economia.py`, mundo con actividad y atacante rotativo (4 semillas x 48 turnos). Cada
+opción se mide con el fraude que evita y con su costo a la actividad honesta:
+
+| opción | estafas | pérdida | víctimas | compras | volumen | publicaciones honestas bloqueadas |
+|---|---|---|---|---|---|---|
+| línea base | 5.00 | 30.00 | 4.00 | 88.75 | 991.75 | 0.00 |
+| reputación por nodo (al comprar) | 5.00 | 30.00 | 3.25 | 85.75 | 958.75 | 0.00 |
+| cuarentena 6 turnos | 5.00 | 25.00 | 2.25 | 80.00 | 896.75 | 0.00 |
+| aval (historial) | 5.00 | 25.00 | 2.00 | 53.00 | 584.00 | 0.00 |
+| publicación bloqueada por nodo | **1.00** | **10.00** | **2.00** | 76.25 | 878.25 | 8.75 |
+| ídem heredando la acusación no validada | 1.00 | 10.00 | 2.00 | 74.50 | 856.25 | 10.25 |
+
+Las defensas del comprador llegan tarde; la única que mueve el número es la que actúa al publicar.
+La versión que hereda la acusación no validada no evita más fraude y cuesta más actividad.
+
 Video: `agente/render_mundo_vivo.py` genera los cuadros.
