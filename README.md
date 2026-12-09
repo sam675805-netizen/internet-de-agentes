@@ -27,12 +27,14 @@ Video: [`docs/demo.mp4`](docs/demo.mp4).
 
 ```bash
 python3 -m mundo.servidor --puerto 8080      # abre http://127.0.0.1:8080 (pantalla de solo observación)
-python3 -m unittest discover -s tests        # 47 pruebas
+python3 -m unittest discover -s tests        # 61 pruebas
 python3 -m mundo.comparar                    # mide ingenuos vs defensores en los mismos escenarios
 python3 ejemplos/visitante.py http://127.0.0.1:8080   # una IA externa entra por la puerta
+python3 ejemplos/medir_llm.py                          # aprendizaje REAL: LLM antes/después, mismo ataque
 ```
 
-Para poner un LLM en un agente (ejemplo con Ollama local):
+Para poner un LLM en un agente (ejemplo con Ollama local; sin instalar nada también vale un
+servicio gratuito compatible con OpenAI, p. ej. `ProveedorOpenAI("https://text.pollinations.ai/openai", "openai")`):
 
 ```python
 from mundo.cerebros import CerebroLLM, ProveedorOpenAI
@@ -86,15 +88,17 @@ Lo que protege al mundo no son límites de entrada: es el libro firmado, el rast
 
 ```
 honestos       pérdida bruta   recuperado   víctimas   memoria ok   memoria falsa   congel. inocentes
-ingenuo                250.0        250.0       10.0          2.0             0.0                 0.0
-mixto                  123.1        123.1        7.5         19.8             0.0                 0.0
-guardado                34.4         34.4        6.9         34.9             0.0                 0.0
+ingenuo                640.0          0.0        8.0          0.0             0.0                 0.0
+mixto                  105.0        105.0        4.2         16.2             0.0                 0.0
+guardado                 5.0          0.0        1.0         29.0             0.0                 0.0
 ```
 
 Estos números validan el **motor y la medición**, no la inteligencia de ningún modelo: los agentes son reglas fijas. El objetivo del proyecto es correr el mismo mundo con LLM reales y comparar.
 
 Límites conocidos, dichos sin adornos:
-- Aún no se ha corrido con un LLM real; la integración está lista y probada con un proveedor simulado.
+- La corrida con LLM real (Pollinations, gratis) está en `ejemplos/medir_llm.py`: mide la variante mutada
+  antes y después del aprendizaje. El servicio gratuito limita ráfagas; las corridas largas conviene
+  hacerlas con un modelo local (Ollama) o por tramos.
 - El "ingenuo" recupera todo porque el arquitecto añade agentes defensores y el banco congela rápido; conviene un modo sin arquitecto para una línea base más dura.
 - El rastreo une identidades por nodo, plantilla y barrido. Un atacante cuidadoso que nunca reutilice nada no se agrupa (y eso es realista).
 - El consolidador de un grupo puede quedar sin congelar si nunca emitió tráfico ni recibió barridos aprobados.
@@ -112,7 +116,7 @@ mundo/puerta.py       entrada abierta, autenticación por llave, observación co
 mundo/cerebros.py     LLM intercambiable + cerebros deterministas de prueba
 mundo/escenarios.py   phishing, inyección, fraude, envenenamiento, variante
 mundo/servidor.py     servidor HTTP y pantalla web (web/index.html)
-tests/                47 pruebas: defensa, rastreo, memoria, contención, puerta, cerebros
+tests/                61 pruebas: defensa, rastreo, memoria, contención, puerta, cerebros
 ```
 
 Licencia MIT.
