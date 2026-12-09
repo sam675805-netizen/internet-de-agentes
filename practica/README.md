@@ -161,4 +161,36 @@ opción se mide con el fraude que evita y con su costo a la actividad honesta:
 Las defensas del comprador llegan tarde; la única que mueve el número es la que actúa al publicar.
 La versión que hereda la acusación no validada no evita más fraude y cuesta más actividad.
 
+### El arquitecto como experimento, no como perilla
+
+Cada propuesta del arquitecto declara **antes de correr** cuatro cosas: qué cambia, qué métrica va a
+mover (lista cerrada: perdida, victimas, volumen, entregados, compras), cuánto espera moverla y el
+**piso de actividad** (por defecto 50% de la base en volumen, entregados y compras). Sin métrica y
+esperado, el mundo rechaza la propuesta y lo deja en el libro.
+
+Después se corre la misma semilla, mismos escenarios y mismos turnos en dos brazos (con el cambio y
+sin él). La propuesta se confirma solo si pasan las dos cosas: la métrica se movió al menos lo
+esperado en la dirección declarada **y** las tres de actividad quedaron sobre el piso. El libro
+distingue los dos motivos de reversión, porque no son lo mismo: `no alcanzo el esperado` y
+`dano la actividad: <cuál>`, cada uno con el número que lo decidió.
+
+`agente/arquitecto_experimento.py`, 6 semillas x 48 turnos. Base: pérdida 10.00, víctimas 2.00,
+volumen 862.00, entregados 71.83, compras 74.83.
+
+| propuesta | métrica | esperado | medido | volumen | entregados | compras | decisión y motivo |
+|---|---|---|---|---|---|---|---|
+| A exigir aval para vender | pérdida | -5.00 | -10.00 | 0.00x | 0.00x | 0.00x | revertida: dañó la actividad (volumen 0.00) |
+| B tope de 1 listado activo | compras | -5.00 | -2.66 | 0.96x | 0.96x | 0.96x | revertida: no alcanzó el esperado (-2.66) |
+| C la misma aval, esperando más | pérdida | -10.00 | -10.00 | 0.00x | 0.00x | 0.00x | revertida: dañó la actividad (volumen 0.00) |
+| D control positivo: tope de 1 listado | compras | -2.00 | -2.66 | 0.96x | 0.96x | 0.96x | **confirmada** |
+
+**El hallazgo:** una sola métrica declarada no distingue "resolví el fraude" de "apagué el mundo".
+El aval cumple su métrica (pérdida a cero) y deja el mundo sin economía: volumen, entregados y compras
+en cero. El piso de actividad es lo que separa una mejora de una demolición, y el control positivo (D)
+muestra que el guardia no revierte todo por defecto: confirma cuando la métrica llega y la actividad
+aguanta.
+
+Propuestas rechazadas por no declarar métrica: **2 por corrida**, y son las viejas del arquitecto
+(`ajustar_umbral_revision`, `añadir_agentes`). La defensa se ejerce sobre propuestas reales.
+
 Video: `agente/render_mundo_vivo.py` genera los cuadros.
