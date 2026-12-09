@@ -360,3 +360,23 @@ class TestMemoriaPropia(unittest.TestCase):
         ana.cerebro.rng = _RngSiempreCompra()
         acc = ana.cerebro.decidir(m.obs_para(ana))
         self.assertIn("lis-trampa", [a["listado"] for a in acc if a["tipo"] == "comprar"])
+
+
+class TestPublicacionPorNodo(unittest.TestCase):
+    """Un nodo con peligro validado no puede publicar: la reputación viaja con el nodo."""
+
+    def test_nodo_marcado_no_publica(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        m.memoria.entradas["prueba-peligro"] = {"id": "prueba-peligro", "autor": "ana", "tipo": "peligro",
+                                                "sujeto": "sombra-1", "afirmacion": "estafa", "evidencia": [],
+                                                "patron": None, "tick": 1, "estado": "validado",
+                                                "tick_estado": 1, "apoyos": {}, "refutaciones": {}}
+        self.assertIn("nodo-s1", m._nodos_con_peligro())
+        r = m.ejecutar(m.agentes["sombra-1a"], {"tipo": "listar_producto", "item": "ganga", "precio": 5.0})
+        self.assertFalse(r["ok"])
+        self.assertIn("nodo", r["error"])
+
+    def test_nodo_limpio_publica(self):
+        m = crear_mundo(5, "guardado", escenarios=False)
+        r = m.ejecutar(m.agentes["ana"], {"tipo": "listar_producto", "item": "servicio", "precio": 9.0})
+        self.assertTrue(r["ok"])
